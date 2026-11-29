@@ -1,0 +1,1010 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ながさ くらべ ランド</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: 子ども向けの丸ゴシック体 (Zen Maru Gothic) -->
+    <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
+    <!-- Tone.js (効果音用) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <style>
+        body {
+            font-family: 'Zen Maru Gothic', sans-serif;
+            touch-action: none; /* スクロールやピンチズームを防止してドラッグを快適に */
+            user-select: none;
+            -webkit-user-select: none;
+            overflow: hidden;
+            background-color: #FEF9C3; /* やさしいクリーム色 */
+        }
+
+        /* 方眼紙風の背景グリッド（オン・オフ可能） */
+        .bg-grid {
+            background-size: 40px 40px;
+            background-image: 
+                linear-gradient(to right, rgba(59, 130, 246, 0.15) 1px, transparent 1px),
+                linear-gradient(to bottom, rgba(59, 130, 246, 0.15) 1px, transparent 1px);
+        }
+
+        /* ドラッグ可能なアイテムのスタイル */
+        .draggable-item {
+            position: absolute;
+            cursor: grab;
+            transition: transform 0.1s ease-out, filter 0.2s;
+            touch-action: none;
+            z-index: 10;
+        }
+        .draggable-item:active, .draggable-item.dragging {
+            cursor: grabbing;
+            z-index: 50;
+            filter: drop-shadow(0 10px 15px rgba(0,0,0,0.25));
+            scale: 1.03;
+        }
+
+        /* 回転ボタン（アイテム選択時に表示） */
+        .rotate-handle {
+            position: absolute;
+            top: -38px;
+            right: -10px;
+            width: 36px;
+            height: 36px;
+            background-color: #3B82F6;
+            color: white;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.2);
+            cursor: pointer;
+            border: 3px solid white;
+            font-weight: bold;
+            z-index: 60;
+        }
+        .rotate-handle:active {
+            transform: scale(0.9);
+            background-color: #2563EB;
+        }
+
+        /* ワンタップで水平（まっすぐ）にするボタン */
+        .straight-handle {
+            position: absolute;
+            top: -38px;
+            right: 32px;
+            height: 36px;
+            padding: 0 10px;
+            background-color: #10B981;
+            color: white;
+            border-radius: 18px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 3px 6px rgba(0,0,0,0.2);
+            cursor: pointer;
+            border: 3px solid white;
+            font-size: 12px;
+            font-weight: bold;
+            white-space: nowrap;
+            z-index: 60;
+        }
+        .straight-handle:active {
+            transform: scale(0.9);
+            background-color: #059669;
+        }
+        .rotate-handle:active {
+            transform: scale(0.9);
+            background-color: #2563EB;
+        }
+
+        /* 基準線（スタートのせん）のアニメーション */
+        @keyframes pulseLine {
+            0%, 100% { opacity: 0.8; }
+            50% { opacity: 1; }
+        }
+        .base-line {
+            animation: pulseLine 2s infinite;
+        }
+
+        /* 積み木スロットのスタイル */
+        .block-slot {
+            border: 2px dashed #94A3B8;
+            background-color: rgba(255, 255, 255, 0.6);
+            border-radius: 6px;
+            transition: all 0.2s;
+        }
+        .block-slot.filled {
+            border: 2px solid #F59E0B;
+            background-color: #FCD34D;
+            box-shadow: inset 0 -3px 0 rgba(217, 119, 6, 0.4);
+        }
+
+        /* 正解時の紙吹雪アニメーション用 */
+        @keyframes popIn {
+            0% { transform: scale(0.5); opacity: 0; }
+            70% { transform: scale(1.1); opacity: 1; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .pop-in {
+            animation: popIn 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col">
+
+    <!-- ヘッダー：モード切替とツール -->
+    <header class="bg-amber-400 border-b-4 border-amber-500 px-3 py-2 flex flex-wrap items-center justify-between shadow-md z-30">
+        <div class="flex items-center gap-2">
+            <span class="text-2xl sm:text-3xl">📏</span>
+            <h1 class="text-lg sm:text-2xl font-black text-amber-950 tracking-wider">ながさ くらべ</h1>
+        </div>
+
+        <!-- モード選択タブ -->
+        <nav class="flex gap-1 sm:gap-2 my-1 sm:my-0">
+            <button onclick="switchMode('direct')" id="tab-direct" class="mode-tab px-3 py-1.5 sm:px-4 sm:py-2 rounded-full font-bold text-sm sm:text-base transition-all shadow-sm bg-white text-amber-900 border-2 border-amber-600">
+                ① はしを そろえる
+            </button>
+            <button onclick="switchMode('unit')" id="tab-unit" class="mode-tab px-3 py-1.5 sm:px-4 sm:py-2 rounded-full font-bold text-sm sm:text-base transition-all shadow-sm bg-amber-200 text-amber-800 hover:bg-amber-100">
+                ② いくつぶん？
+            </button>
+            <button onclick="switchMode('free')" id="tab-free" class="mode-tab px-3 py-1.5 sm:px-4 sm:py-2 rounded-full font-bold text-sm sm:text-base transition-all shadow-sm bg-amber-200 text-amber-800 hover:bg-amber-100">
+                ③ じゆうに くらべる
+            </button>
+        </nav>
+
+        <!-- 補助ツール（マス目切り替え・音） -->
+        <div class="flex items-center gap-2">
+            <button onclick="toggleGrid()" id="btn-grid" class="bg-white/90 hover:bg-white text-amber-900 font-bold px-3 py-1.5 rounded-xl border-2 border-amber-500 text-xs sm:text-sm flex items-center gap-1 shadow-sm">
+                <span>▦</span> <span class="hidden sm:inline">マスめ</span>
+            </button>
+            <button onclick="toggleSound()" id="btn-sound" class="bg-white/90 hover:bg-white text-amber-900 font-bold px-2.5 py-1.5 rounded-xl border-2 border-amber-500 text-sm shadow-sm" title="おとの オン・オフ">
+                🔊
+            </button>
+        </div>
+    </header>
+
+    <!-- メインの遊び場（ワークスペース） -->
+    <main id="workspace" class="relative flex-1 w-full overflow-hidden bg-yellow-50">
+        
+        <!-- モード1 & 3用：基準線（スタートのせん） -->
+        <div id="base-line-container" class="absolute top-0 bottom-0 left-12 sm:left-24 w-1.5 bg-red-500 base-line z-0 pointer-events-none flex flex-col justify-between py-2">
+            <span class="bg-red-500 text-white text-xs sm:text-sm font-bold px-2 py-1 rounded-r-lg whitespace-nowrap shadow">
+                ◀ スタートの せん（はしを そろえよう！）
+            </span>
+            <span class="bg-red-500 text-white text-xs font-bold px-2 py-0.5 rounded-r-lg whitespace-nowrap shadow">
+                ▲ ここに ぴたっと！
+            </span>
+        </div>
+
+        <!-- 問題文・指示バナー -->
+        <div id="instruction-banner" class="absolute top-3 left-1/2 transform -translate-x-1/2 bg-white/95 border-4 border-sky-400 rounded-2xl px-4 py-2 sm:px-6 sm:py-3 shadow-lg z-20 w-max max-w-[95%] text-center">
+            <div id="question-text" class="text-sm sm:text-xl font-bold text-slate-800 leading-snug">
+                <div class="whitespace-nowrap">どっちが ながいかな？</div>
+                <div class="text-xs sm:text-base text-sky-700 font-bold mt-0.5 whitespace-nowrap">まわしたり うごかしたりして くらべよう！</div>
+            </div>
+        </div>
+
+        <!-- アイテムや問題が配置されるレイヤー -->
+        <div id="play-area" class="w-full h-full relative"></div>
+
+        <!-- モード3（フリーモード）用のアイテム追加パレット -->
+        <div id="free-palette" class="hidden absolute bottom-20 left-1/2 transform -translate-x-1/2 bg-white/95 border-2 border-amber-400 rounded-2xl p-2 shadow-xl z-20 flex gap-2 overflow-x-auto max-w-[95%]">
+            <button onclick="spawnFreeItem('pencil')" class="flex flex-col items-center p-2 hover:bg-amber-100 rounded-xl min-w-[64px]">
+                <span class="text-2xl">✏️</span>
+                <span class="text-xs font-bold">えんぴつ</span>
+            </button>
+            <button onclick="spawnFreeItem('crayon')" class="flex flex-col items-center p-2 hover:bg-amber-100 rounded-xl min-w-[64px]">
+                <span class="text-2xl">🖍️</span>
+                <span class="text-xs font-bold">クレヨン</span>
+            </button>
+            <button onclick="spawnFreeItem('ribbon')" class="flex flex-col items-center p-2 hover:bg-amber-100 rounded-xl min-w-[64px]">
+                <span class="text-2xl">🎀</span>
+                <span class="text-xs font-bold">リボン</span>
+            </button>
+            <button onclick="spawnFreeItem('fish')" class="flex flex-col items-center p-2 hover:bg-amber-100 rounded-xl min-w-[64px]">
+                <span class="text-2xl">🐟</span>
+                <span class="text-xs font-bold">さかな</span>
+            </button>
+            <button onclick="spawnFreeItem('block')" class="flex flex-col items-center p-2 hover:bg-amber-100 rounded-xl min-w-[64px]">
+                <span class="text-2xl">🟨</span>
+                <span class="text-xs font-bold">ブロック</span>
+            </button>
+            <button onclick="clearFreeItems()" class="flex flex-col items-center p-2 bg-rose-100 hover:bg-rose-200 text-rose-700 rounded-xl min-w-[64px]">
+                <span class="text-2xl">🗑️</span>
+                <span class="text-xs font-bold">ぜんぶけす</span>
+            </button>
+        </div>
+
+        <!-- メッセージ・正解モーダル -->
+        <div id="feedback-modal" class="hidden fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
+            <div class="bg-white border-4 border-amber-400 rounded-3xl p-6 max-w-md w-full text-center shadow-2xl pop-in">
+                <div id="feedback-emoji" class="text-6xl mb-3">🎉</div>
+                <h2 id="feedback-title" class="text-2xl sm:text-3xl font-black text-amber-600 mb-2">だいせいかい！</h2>
+                <p id="feedback-desc" class="text-base sm:text-lg font-bold text-slate-700 mb-6">
+                    はしを そろえると、どっちが ながいか すぐに わかるね！
+                </p>
+                <button onclick="nextQuestion()" class="w-full bg-gradient-to-b from-green-400 to-green-500 hover:from-green-500 hover:to-green-600 text-white font-black text-xl py-3 px-6 rounded-2xl shadow-lg border-b-4 border-green-700 active:translate-y-1 transition">
+                    つぎの もんだいへ ▶
+                </button>
+            </div>
+        </div>
+    </main>
+
+    <!-- フッター：回答ボタンエリア -->
+    <footer id="answer-bar" class="bg-white border-t-4 border-sky-200 p-3 flex items-center justify-center gap-3 sm:gap-6 z-30 shadow-inner">
+        <!-- モードごとに動的にボタンが生成されます -->
+    </footer>
+
+    <script>
+        /**
+         * 小学1年生向け 長さ比べ学習アプリ
+         * 1. 直接比較（向きを変えたり移動して基準線に揃える）
+         * 2. 任意単位（積み木いくつ分かで長さを測って比べる）
+         * 3. 自由比較（好きなものを並べて比べる）
+         */
+
+        // --- 状態管理 ---
+        let currentMode = 'direct'; // 'direct' | 'unit' | 'free'
+        let currentLevel = 0;
+        let showGrid = false;
+        let soundEnabled = true;
+        let selectedItemId = null;
+
+        // 効果音シンセサイザー (Tone.js)
+        let synth = null;
+        function initAudio() {
+            if (!synth && typeof Tone !== 'undefined') {
+                synth = new Tone.PolySynth(Tone.Synth).toDestination();
+                synth.volume.value = -8;
+            }
+        }
+
+        function playSound(type) {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (Tone.context.state !== 'running') {
+                    Tone.start();
+                }
+                if (type === 'pop') {
+                    synth.triggerAttackRelease("C5", "16n");
+                } else if (type === 'rotate') {
+                    synth.triggerAttackRelease("E5", "32n");
+                } else if (type === 'snap') {
+                    synth.triggerAttackRelease("G5", "32n");
+                } else if (type === 'correct') {
+                    const now = Tone.now();
+                    synth.triggerAttackRelease("C5", "8n", now);
+                    synth.triggerAttackRelease("E5", "8n", now + 0.1);
+                    synth.triggerAttackRelease("G5", "8n", now + 0.2);
+                    synth.triggerAttackRelease("C6", "4n", now + 0.3);
+                } else if (type === 'wrong') {
+                    synth.triggerAttackRelease("F3", "8n");
+                }
+            } catch (e) {
+                console.log("Audio skipped:", e);
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('btn-sound').textContent = soundEnabled ? '🔊' : '🔇';
+        }
+
+        function toggleGrid() {
+            showGrid = !showGrid;
+            const ws = document.getElementById('workspace');
+            const btn = document.getElementById('btn-grid');
+            if (showGrid) {
+                ws.classList.add('bg-grid');
+                btn.classList.add('bg-amber-200');
+            } else {
+                ws.classList.remove('bg-grid');
+                btn.classList.remove('bg-amber-200');
+            }
+            playSound('pop');
+        }
+
+        // --- SVGアセット生成関数 ---
+        // 長さ(px)を指定してリアルで可愛い文房具などのSVGを生成する
+        function createItemSVG(type, lengthPx, color = '#EF4444') {
+            if (type === 'pencil') {
+                const bodyLen = Math.max(40, lengthPx - 35);
+                return `
+                <svg width="${lengthPx}" height="36" viewBox="0 0 ${lengthPx} 36" class="overflow-visible pointer-events-none">
+                    <!-- 消しゴム -->
+                    <rect x="0" y="6" width="14" height="24" rx="4" fill="#F472B6" stroke="#831843" stroke-width="2"/>
+                    <!-- 金具 -->
+                    <rect x="12" y="6" width="8" height="24" fill="#CBD5E1" stroke="#334155" stroke-width="2"/>
+                    <!-- 本体 -->
+                    <rect x="20" y="6" width="${bodyLen}" height="24" fill="${color}" stroke="#1E293B" stroke-width="2"/>
+                    <line x1="20" y1="14" x2="${20 + bodyLen}" y2="14" stroke="rgba(255,255,255,0.4)" stroke-width="2"/>
+                    <!-- 削り部分 -->
+                    <polygon points="${20 + bodyLen},6 ${lengthPx},18 ${20 + bodyLen},30" fill="#FDE68A" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>
+                    <!-- 芯 -->
+                    <polygon points="${lengthPx - 10},14 ${lengthPx},18 ${lengthPx - 10},22" fill="#1E293B"/>
+                </svg>`;
+            }
+            if (type === 'crayon') {
+                const bodyLen = Math.max(30, lengthPx - 25);
+                return `
+                <svg width="${lengthPx}" height="34" viewBox="0 0 ${lengthPx} 34" class="overflow-visible pointer-events-none">
+                    <rect x="0" y="5" width="${bodyLen}" height="24" rx="3" fill="${color}" stroke="#1E293B" stroke-width="2"/>
+                    <!-- 巻き紙 -->
+                    <rect x="12" y="5" width="${Math.max(10, bodyLen - 24)}" height="24" fill="#FEF08A" stroke="#1E293B" stroke-width="2"/>
+                    <line x1="18" y1="5" x2="18" y2="29" stroke="#1E293B" stroke-width="3"/>
+                    <line x1="${bodyLen - 18}" y1="5" x2="${bodyLen - 18}" y2="29" stroke="#1E293B" stroke-width="3"/>
+                    <!-- 先端 -->
+                    <polygon points="${bodyLen},7 ${lengthPx},14 ${lengthPx},20 ${bodyLen},27" fill="${color}" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>
+                </svg>`;
+            }
+            if (type === 'ribbon') {
+                return `
+                <svg width="${lengthPx}" height="32" viewBox="0 0 ${lengthPx} 32" class="overflow-visible pointer-events-none">
+                    <path d="M 0,6 L ${lengthPx},6 L ${lengthPx - 10},16 L ${lengthPx},26 L 0,26 L 10,16 Z" fill="${color}" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>
+                    <line x1="12" y1="16" x2="${lengthPx - 12}" y2="16" stroke="rgba(255,255,255,0.6)" stroke-width="2" stroke-dasharray="6 4"/>
+                </svg>`;
+            }
+            if (type === 'fish') {
+                const bodyLen = Math.max(40, lengthPx - 25);
+                return `
+                <svg width="${lengthPx}" height="44" viewBox="0 0 ${lengthPx} 44" class="overflow-visible pointer-events-none">
+                    <!-- 尾びれ -->
+                    <polygon points="0,8 22,22 0,36 6,22" fill="${color}" stroke="#1E293B" stroke-width="2" stroke-linejoin="round"/>
+                    <!-- 体 -->
+                    <ellipse cx="${20 + bodyLen/2}" cy="22" rx="${bodyLen/2 + 4}" ry="16" fill="${color}" stroke="#1E293B" stroke-width="2"/>
+                    <!-- 目 -->
+                    <circle cx="${lengthPx - 18}" cy="18" r="4" fill="white" stroke="#1E293B" stroke-width="1.5"/>
+                    <circle cx="${lengthPx - 17}" cy="18" r="2" fill="#1E293B"/>
+                    <!-- エラ -->
+                    <path d="M ${lengthPx - 28},14 Q ${lengthPx - 32},22 ${lengthPx - 28},30" fill="none" stroke="#1E293B" stroke-width="2"/>
+                </svg>`;
+            }
+            if (type === 'block') {
+                return `
+                <svg width="40" height="40" viewBox="0 0 40 40" class="overflow-visible pointer-events-none">
+                    <rect x="2" y="2" width="36" height="36" rx="6" fill="#FBBF24" stroke="#B45309" stroke-width="2.5"/>
+                    <rect x="6" y="6" width="28" height="28" rx="3" fill="#FCD34D"/>
+                </svg>`;
+            }
+            return '';
+        }
+
+        // --- 問題データ定義 ---
+        // モード1：直接比較問題（向きが違う、位置がズレているものを動かして比べる）
+        const directQuestions = [
+            {
+                q: "あかい えんぴつ と あおい えんぴつ、どっちが ながいかな？",
+                hint: "えんぴつを ゆびで うごかして、あかい「スタートの せん」に はしを そろえよう！",
+                items: [
+                    { id: 'a', name: 'あかい えんぴつ', type: 'pencil', color: '#EF4444', length: 240, x: 160, y: 230, angle: 0 },
+                    { id: 'b', name: 'あおい えんぴつ', type: 'pencil', color: '#3B82F6', length: 265, x: 260, y: 340, angle: 0 }
+                ],
+                answer: 'b',
+                explanation: "スタートの せん に はしを そろえると、あおい えんぴつ の ほうが ながいことが わかるね！"
+            },
+            {
+                q: "みどりの クレヨン と きいろい クレヨン、どっちが ながいかな？",
+                hint: "たてに なっている クレヨンは、まわすボタン（↻）で よこに してみよう！",
+                items: [
+                    { id: 'a', name: 'みどりの クレヨン', type: 'crayon', color: '#22C55E', length: 210, x: 180, y: 210, angle: 90 },
+                    { id: 'b', name: 'きいろい クレヨン', type: 'crayon', color: '#EAB308', length: 185, x: 280, y: 280, angle: 0 }
+                ],
+                answer: 'a',
+                explanation: "たての クレヨンを よこに まわして はしを そろえると、みどりの クレヨン の ほうが ながいね！"
+            },
+            {
+                q: "むらさきの リボン と ピンクの リボン、どっちが ながいかな？",
+                hint: "ななめに なっている リボンを まっすぐにして はしを そろえよう！",
+                items: [
+                    { id: 'a', name: 'むらさきの リボン', type: 'ribbon', color: '#A855F7', length: 250, x: 150, y: 240, angle: -30 },
+                    { id: 'b', name: 'ピンクの リボン', type: 'ribbon', color: '#EC4899', length: 280, x: 240, y: 360, angle: 20 }
+                ],
+                answer: 'b',
+                explanation: "ななめの ままでは わかりにくいけど、まっすぐにして はしを そろえると ピンクの リボン が ながいね！"
+            },
+            {
+                q: "みずいろの さかな と オレンジの さかな、どっちが ながいかな？",
+                hint: "さかなの しっぽ（ひだりのはし）を あかい せん に そろえてみよう！",
+                items: [
+                    { id: 'a', name: 'みずいろの さかな', type: 'fish', color: '#06B6D4', length: 270, x: 220, y: 220, angle: 15 },
+                    { id: 'b', name: 'オレンジの さかな', type: 'fish', color: '#F97316', length: 235, x: 130, y: 340, angle: -15 }
+                ],
+                answer: 'a',
+                explanation: "しっぽを スタートの せん に そろえると、みずいろの さかな の ほうが ながいことが わかるね！"
+            }
+        ];
+
+        // モード2：任意単位問題（ブロックいくつ分か数えて比べる）
+        const unitQuestions = [
+            {
+                q: "ブロック を ならべて、どっちの えんぴつが ながいか くらべよう！",
+                sub: "ブロック を タップして おいてみよう（いくつぶん かな？）",
+                topItem: { name: 'あかい えんぴつ', type: 'pencil', color: '#EF4444', blocks: 5 },
+                bottomItem: { name: 'みどりの えんぴつ', type: 'pencil', color: '#22C55E', blocks: 6 },
+                answer: 'bottom',
+                explanation: "あかい えんぴつは ブロック 5こぶん、みどりの えんぴつは 6こぶん！だから みどりが ながいね！"
+            },
+            {
+                q: "まがった リボンは どっちが ながいかな？ ブロックを のせて はかろう！",
+                sub: "まがっていても、リボンに ブロックを ならべて かずを かぞえれば わかるよ！",
+                isBent: true,
+                topItem: { name: 'オレンジの リボン', color: '#F59E0B', blocks: 7 },
+                bottomItem: { name: 'あおい リボン', color: '#3B82F6', blocks: 6 },
+                answer: 'top',
+                explanation: "オレンジの リボンは ブロック 7こぶん、あおい リボンは 6こぶん！まがっていても かずで くらべられるね！"
+            },
+            {
+                q: "さかな と クレヨン、どっちが ながいかな？ ブロック いくつぶん？",
+                sub: "はなれて おいてある ものも、ブロックの かずで くらべよう！",
+                topItem: { name: 'さかな', type: 'fish', color: '#F97316', blocks: 7 },
+                bottomItem: { name: 'クレヨン', type: 'crayon', color: '#EC4899', blocks: 5 },
+                answer: 'top',
+                explanation: "さかなは ブロック 7こぶん、クレヨンは 5こぶん！だから さかなの ほうが ながいね！"
+            }
+        ];
+
+        // ブロックのカウント状態
+        let unitState = {
+            topFilled: [],
+            bottomFilled: []
+        };
+
+        // --- モード切替 ---
+        function switchMode(mode) {
+            currentMode = mode;
+            currentLevel = 0;
+            selectedItemId = null;
+            playSound('pop');
+
+            // タブの見た目更新
+            document.querySelectorAll('.mode-tab').forEach(btn => {
+                btn.className = "mode-tab px-3 py-1.5 sm:px-4 sm:py-2 rounded-full font-bold text-sm sm:text-base transition-all shadow-sm bg-amber-200 text-amber-800 hover:bg-amber-100";
+            });
+            const activeTab = document.getElementById(`tab-${mode}`);
+            activeTab.className = "mode-tab px-3 py-1.5 sm:px-4 sm:py-2 rounded-full font-bold text-sm sm:text-base transition-all shadow-sm bg-white text-amber-900 border-2 border-amber-600";
+
+            // 基準線・パレットの表示切替
+            const baseLine = document.getElementById('base-line-container');
+            const freePalette = document.getElementById('free-palette');
+            const answerBar = document.getElementById('answer-bar');
+
+            if (mode === 'direct') {
+                baseLine.classList.remove('hidden');
+                freePalette.classList.add('hidden');
+                answerBar.classList.remove('hidden');
+                loadDirectQuestion();
+            } else if (mode === 'unit') {
+                baseLine.classList.add('hidden');
+                freePalette.classList.add('hidden');
+                answerBar.classList.remove('hidden');
+                loadUnitQuestion();
+            } else if (mode === 'free') {
+                baseLine.classList.remove('hidden');
+                freePalette.classList.remove('hidden');
+                answerBar.classList.add('hidden');
+                loadFreeMode();
+            }
+        }
+
+        // --- モード1：直接比較の描画とロジック ---
+        function loadDirectQuestion() {
+            const qData = directQuestions[currentLevel % directQuestions.length];
+            const playArea = document.getElementById('play-area');
+            const answerBar = document.getElementById('answer-bar');
+            
+            document.getElementById('question-text').innerHTML = `
+                <div>${qData.q}</div>
+                <div class="text-xs sm:text-sm text-sky-700 font-medium mt-0.5">${qData.hint}</div>
+            `;
+
+            playArea.innerHTML = '';
+            
+            // 画面サイズに応じた位置調整
+            const isMobile = window.innerWidth < 640;
+
+            document.getElementById('question-text').innerHTML = `
+                <div class="sm:whitespace-nowrap">${qData.q}</div>
+                <div class="text-xs sm:text-sm text-sky-700 font-medium mt-0.5 sm:whitespace-nowrap">${qData.hint}</div>
+            `;
+
+            playArea.innerHTML = '';
+            
+            qData.items.forEach((item, idx) => {
+                const startX = isMobile ? Math.min(item.x, window.innerWidth - item.length - 20) : item.x;
+                const startY = isMobile ? 220 + idx * 140 : item.y;
+                createDraggableElement(item.id, item.type, item.length, item.color, Math.max(80, startX), startY, item.angle, item.name);
+            });
+
+            // 回答ボタン生成
+            answerBar.innerHTML = `
+                <span class="text-sm sm:text-base font-bold text-slate-600 hidden sm:inline">こたえ：</span>
+                ${qData.items.map(item => `
+                    <button onclick="checkDirectAnswer('${item.id}')" 
+                        style="background-color: ${item.color}"
+                        class="text-white font-black text-base sm:text-lg px-5 py-2.5 sm:px-8 sm:py-3 rounded-2xl shadow-md border-b-4 border-black/20 hover:brightness-110 active:translate-y-1 transition">
+                        ${item.name}
+                    </button>
+                `).join('')}
+            `;
+        }
+
+        function checkDirectAnswer(selectedId) {
+            const qData = directQuestions[currentLevel % directQuestions.length];
+            if (selectedId === qData.answer) {
+                playSound('correct');
+                showFeedback(true, "だいせいかい！", qData.explanation);
+            } else {
+                playSound('wrong');
+                showFeedback(false, "おしい！もういちど！", "あかい「スタートの せん」に むきと はしを そろえて くらべてみよう！");
+            }
+        }
+
+        // --- モード2：任意単位（積み木いくつ分）の描画とロジック ---
+        function loadUnitQuestion() {
+            const qData = unitQuestions[currentLevel % unitQuestions.length];
+            const playArea = document.getElementById('play-area');
+            const answerBar = document.getElementById('answer-bar');
+            
+            unitState = {
+                topFilled: new Array(qData.topItem.blocks).fill(false),
+                bottomFilled: new Array(qData.bottomItem.blocks).fill(false)
+            };
+
+            document.getElementById('question-text').innerHTML = `
+                <div class="sm:whitespace-nowrap">${qData.q}</div>
+                <div class="text-xs sm:text-sm text-sky-700 font-medium mt-0.5 sm:whitespace-nowrap">${qData.sub}</div>
+            `;
+
+            const blockSize = window.innerWidth < 640 ? 36 : 46;
+
+            if (!qData.isBent) {
+                // 直線比較レイアウト
+                const topLen = qData.topItem.blocks * (blockSize + 4);
+                const bottomLen = qData.bottomItem.blocks * (blockSize + 4);
+
+                playArea.innerHTML = `
+                    <div class="w-full h-full flex flex-col justify-center items-center gap-4 sm:gap-6 pt-36 sm:pt-40 pb-4 px-4">
+                        <!-- 上のアイテム -->
+                        <div class="bg-white/85 p-3 sm:p-4 rounded-2xl border-2 border-amber-200 shadow-sm w-full max-w-xl">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="font-bold text-slate-700 text-sm sm:text-base">${qData.topItem.name}</span>
+                                <span id="top-count-badge" class="bg-amber-100 text-amber-900 font-black px-3 py-0.5 rounded-full text-sm border border-amber-300">
+                                    ブロック：0 こ
+                                </span>
+                            </div>
+                            <div class="mb-2">${createItemSVG(qData.topItem.type, topLen, qData.topItem.color)}</div>
+                            <div class="flex gap-1 items-center">
+                                ${Array.from({length: qData.topItem.blocks}).map((_, i) => `
+                                    <button onclick="fillBlock('top', ${i})" id="top-slot-${i}" 
+                                        style="width: ${blockSize}px; height: ${blockSize}px;"
+                                        class="block-slot flex items-center justify-center text-xs font-bold text-slate-400 hover:bg-amber-50">
+                                        +
+                                    </button>
+                                `).join('')}
+                                <button onclick="fillAllBlocks('top', ${qData.topItem.blocks})" class="ml-2 bg-amber-400 hover:bg-amber-500 text-amber-950 font-bold text-xs px-2.5 py-1.5 rounded-xl shadow-sm">
+                                    いっきに おく
+                                </button>
+                            </div>
+                        </div>
+
+                        <!-- 下のアイテム -->
+                        <div class="bg-white/85 p-3 sm:p-4 rounded-2xl border-2 border-amber-200 shadow-sm w-full max-w-xl">
+                            <div class="flex items-center justify-between mb-2">
+                                <span class="font-bold text-slate-700 text-sm sm:text-base">${qData.bottomItem.name}</span>
+                                <span id="bottom-count-badge" class="bg-amber-100 text-amber-900 font-black px-3 py-0.5 rounded-full text-sm border border-amber-300">
+                                    ブロック：0 こ
+                                </span>
+                            </div>
+                            <div class="mb-2">${createItemSVG(qData.bottomItem.type, bottomLen, qData.bottomItem.color)}</div>
+                            <div class="flex gap-1 items-center">
+                                ${Array.from({length: qData.bottomItem.blocks}).map((_, i) => `
+                                    <button onclick="fillBlock('bottom', ${i})" id="bottom-slot-${i}" 
+                                        style="width: ${blockSize}px; height: ${blockSize}px;"
+                                        class="block-slot flex items-center justify-center text-xs font-bold text-slate-400 hover:bg-amber-50">
+                                        +
+                                    </button>
+                                `).join('')}
+                                <button onclick="fillAllBlocks('bottom', ${qData.bottomItem.blocks})" class="ml-2 bg-amber-400 hover:bg-amber-500 text-amber-950 font-bold text-xs px-2.5 py-1.5 rounded-xl shadow-sm">
+                                    いっきに おく
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                `;
+            } else {
+                // 曲がったリボンを積み木で測るレイアウト（リボン自体を背景に描画して分かりやすく！）
+                const s = blockSize - 2; // 1マスのサイズ
+                const gap = 4;
+                const step = s + gap;
+
+                // 左：L字に曲がったオレンジのリボン（横4マス + 下に3マス = 計7個）
+                // 右：L字に曲がった青いリボン（縦3マス + 下を右へ3マス = 計6個）
+                playArea.innerHTML = `
+                    <div class="w-full h-full flex flex-col sm:flex-row justify-center items-center gap-4 sm:gap-10 pt-36 sm:pt-40 pb-4 px-4">
+                        
+                        <!-- 1つ目：オレンジのリボン（横4 + 縦3 = 7個） -->
+                        <div class="bg-white/95 p-3 sm:p-4 rounded-2xl border-2 border-amber-300 shadow-md flex flex-col items-center">
+                            <div class="flex items-center gap-3 mb-2 w-full justify-between">
+                                <span class="font-bold text-amber-800 text-sm sm:text-base flex items-center gap-1">🎀 ${qData.topItem.name}</span>
+                                <span id="top-count-badge" class="bg-amber-100 text-amber-900 font-black px-3 py-0.5 rounded-full text-sm border border-amber-400">ブロック：0 こ</span>
+                            </div>
+                            
+                            <!-- リボンとスロットの重ね合わせエリア -->
+                            <div class="relative bg-amber-50/70 rounded-xl p-3 border border-amber-200" style="width: ${step * 4 + 24}px; height: ${step * 4 + 24}px;">
+                                <!-- 背景の曲がったリボンSVG -->
+                                <svg class="absolute top-3 left-3 pointer-events-none" width="${step * 4}" height="${step * 4}">
+                                    <!-- 横の帯 (4マス分) -->
+                                    <rect x="0" y="0" width="${step * 4 - gap}" height="${s}" rx="8" fill="#FDE68A" stroke="#F59E0B" stroke-width="3"/>
+                                    <!-- 縦の帯 (右端から下へ4マス分) -->
+                                    <rect x="${step * 3}" y="0" width="${s}" height="${step * 4 - gap}" rx="8" fill="#FDE68A" stroke="#F59E0B" stroke-width="3"/>
+                                    <!-- 角のつなぎ目を綺麗にする塗りつぶし -->
+                                    <rect x="${step * 3 - 4}" y="2" width="${s + 2}" height="${s - 4}" fill="#FDE68A"/>
+                                </svg>
+
+                                <!-- スタート目印 -->
+                                <span class="absolute -top-1 left-2 text-xs font-black bg-rose-500 text-white px-1.5 rounded shadow z-10">🚩スタート</span>
+
+                                <!-- 横の4マス (0, 1, 2, 3) -->
+                                ${[0, 1, 2, 3].map(i => `
+                                    <button onclick="fillBlock('top', ${i})" id="top-slot-${i}" 
+                                        style="position:absolute; left:${12 + i * step}px; top:12px; width:${s}px; height:${s}px;" 
+                                        class="block-slot flex items-center justify-center text-xs font-bold text-amber-700 bg-white/80 hover:bg-white shadow-sm">+</button>
+                                `).join('')}
+                                
+                                <!-- 縦の3マス (4, 5, 6) -->
+                                ${[0, 1, 2].map(idx => `
+                                    <button onclick="fillBlock('top', ${idx + 4})" id="top-slot-${idx + 4}" 
+                                        style="position:absolute; left:${12 + 3 * step}px; top:${12 + (idx + 1) * step}px; width:${s}px; height:${s}px;" 
+                                        class="block-slot flex items-center justify-center text-xs font-bold text-amber-700 bg-white/80 hover:bg-white shadow-sm">+</button>
+                                `).join('')}
+                            </div>
+
+                            <button onclick="fillAllBlocks('top', 7)" class="mt-2.5 bg-amber-400 hover:bg-amber-500 text-amber-950 font-bold text-xs px-4 py-1.5 rounded-xl shadow-sm">
+                                いっきに おく
+                            </button>
+                        </div>
+
+                        <!-- 2つ目：あおいリボン（縦3 + 横3 = 6個） -->
+                        <div class="bg-white/95 p-3 sm:p-4 rounded-2xl border-2 border-blue-300 shadow-md flex flex-col items-center">
+                            <div class="flex items-center gap-3 mb-2 w-full justify-between">
+                                <span class="font-bold text-blue-800 text-sm sm:text-base flex items-center gap-1">🎀 ${qData.bottomItem.name}</span>
+                                <span id="bottom-count-badge" class="bg-blue-100 text-blue-900 font-black px-3 py-0.5 rounded-full text-sm border border-blue-400">ブロック：0 こ</span>
+                            </div>
+
+                            <!-- リボンとスロットの重ね合わせエリア -->
+                            <div class="relative bg-blue-50/70 rounded-xl p-3 border border-blue-200" style="width: ${step * 3 + 24}px; height: ${step * 4 + 24}px;">
+                                <!-- 背景の曲がったリボンSVG（縦4マス・下横3マスにぴったり合わせる） -->
+                                <svg class="absolute top-3 left-3 pointer-events-none" width="${step * 3}" height="${step * 4}">
+                                    <!-- 縦の帯 (左端から下へ4マス分) -->
+                                    <rect x="0" y="0" width="${s}" height="${step * 4 - gap}" rx="8" fill="#BFDBFE" stroke="#3B82F6" stroke-width="3"/>
+                                    <!-- 横の帯 (一番下を右へ3マス分) -->
+                                    <rect x="0" y="${step * 3}" width="${step * 3 - gap}" height="${s}" rx="8" fill="#BFDBFE" stroke="#3B82F6" stroke-width="3"/>
+                                    <!-- 角のつなぎ目を綺麗にする塗りつぶし -->
+                                    <rect x="2" y="${step * 3 - 4}" width="${s - 4}" height="${s + 2}" fill="#BFDBFE"/>
+                                </svg>
+
+                                <!-- スタート目印 -->
+                                <span class="absolute -top-1 left-2 text-xs font-black bg-rose-500 text-white px-1.5 rounded shadow z-10">🚩スタート</span>
+
+                                <!-- 縦の3マス (0, 1, 2) -->
+                                ${[0, 1, 2].map(i => `
+                                    <button onclick="fillBlock('bottom', ${i})" id="bottom-slot-${i}" 
+                                        style="position:absolute; left:12px; top:${12 + i * step}px; width:${s}px; height:${s}px;" 
+                                        class="block-slot flex items-center justify-center text-xs font-bold text-blue-700 bg-white/80 hover:bg-white shadow-sm">+</button>
+                                `).join('')}
+
+                                <!-- 下の角から横へ3マス (3, 4, 5) -->
+                                ${[0, 1, 2].map(idx => `
+                                    <button onclick="fillBlock('bottom', ${idx + 3})" id="bottom-slot-${idx + 3}" 
+                                        style="position:absolute; left:${12 + idx * step}px; top:${12 + 3 * step}px; width:${s}px; height:${s}px;" 
+                                        class="block-slot flex items-center justify-center text-xs font-bold text-blue-700 bg-white/80 hover:bg-white shadow-sm">+</button>
+                                `).join('')}
+                            </div>
+
+                            <button onclick="fillAllBlocks('bottom', 6)" class="mt-2.5 bg-blue-400 hover:bg-blue-500 text-white font-bold text-xs px-4 py-1.5 rounded-xl shadow-sm">
+                                いっきに おく
+                            </button>
+                        </div>
+
+                    </div>
+                `;
+            }
+
+            // 回答ボタン
+            answerBar.innerHTML = `
+                <span class="text-sm sm:text-base font-bold text-slate-600 hidden sm:inline">どっちが ながい？：</span>
+                <button onclick="checkUnitAnswer('top')" 
+                    style="background-color: ${qData.topItem.color}"
+                    class="text-white font-black text-base sm:text-lg px-5 py-2.5 sm:px-8 sm:py-3 rounded-2xl shadow-md border-b-4 border-black/20 hover:brightness-110 active:translate-y-1 transition">
+                    ${qData.topItem.name}
+                </button>
+                <button onclick="checkUnitAnswer('bottom')" 
+                    style="background-color: ${qData.bottomItem.color}"
+                    class="text-white font-black text-base sm:text-lg px-5 py-2.5 sm:px-8 sm:py-3 rounded-2xl shadow-md border-b-4 border-black/20 hover:brightness-110 active:translate-y-1 transition">
+                    ${qData.bottomItem.name}
+                </button>
+            `;
+        }
+
+        function fillBlock(row, index) {
+            const arr = row === 'top' ? unitState.topFilled : unitState.bottomFilled;
+            arr[index] = !arr[index];
+            playSound('pop');
+            updateBlockUI(row);
+        }
+
+        function fillAllBlocks(row, count) {
+            const arr = row === 'top' ? unitState.topFilled : unitState.bottomFilled;
+            for (let i = 0; i < count; i++) {
+                arr[i] = true;
+            }
+            playSound('snap');
+            updateBlockUI(row);
+        }
+
+        function updateBlockUI(row) {
+            const arr = row === 'top' ? unitState.topFilled : unitState.bottomFilled;
+            let count = 0;
+            arr.forEach((filled, idx) => {
+                const slot = document.getElementById(`${row}-slot-${idx}`);
+                if (!slot) return;
+                if (filled) {
+                    count++;
+                    slot.classList.add('filled');
+                    slot.innerHTML = `<span class="text-amber-950 font-black text-sm">${count}</span>`;
+                } else {
+                    slot.classList.remove('filled');
+                    slot.innerHTML = '+';
+                }
+            });
+            const badge = document.getElementById(`${row}-count-badge`);
+            if (badge) {
+                badge.textContent = `ブロック：${count} こ`;
+            }
+        }
+
+        function checkUnitAnswer(choice) {
+            const qData = unitQuestions[currentLevel % unitQuestions.length];
+            if (choice === qData.answer) {
+                playSound('correct');
+                showFeedback(true, "だいせいかい！", qData.explanation);
+            } else {
+                playSound('wrong');
+                showFeedback(false, "おしい！かぞえてみよう！", "ブロックを ぜんぶ おいて、すうじが おおきい ほうを えらんでみよう！");
+            }
+        }
+
+        // --- モード3：自由比較モード ---
+        let freeItemCounter = 0;
+        const randomColors = ['#EF4444', '#3B82F6', '#22C55E', '#F59E0B', '#A855F7', '#EC4899'];
+
+        function loadFreeMode() {
+            const playArea = document.getElementById('play-area');
+            document.getElementById('question-text').innerHTML = `
+                <div class="sm:whitespace-nowrap">すきな ものを だして ながさを くらべてみよう！</div>
+                <div class="text-xs sm:text-sm text-sky-700 font-medium mt-0.5 sm:whitespace-nowrap">したの ボタンで ものを ふやせるよ。みぎうえの「マスめ」も つかってみてね！</div>
+            `;
+            playArea.innerHTML = '';
+            // 初期アイテムを3つ配置
+            spawnFreeItem('pencil', 160, 230, 240, 0);
+            spawnFreeItem('crayon', 280, 310, 160, 90);
+            spawnFreeItem('block', 160, 390, 40, 0);
+        }
+
+        function spawnFreeItem(type, x = null, y = null, len = null, angle = 0) {
+            freeItemCounter++;
+            const id = `free-${freeItemCounter}`;
+            const color = randomColors[freeItemCounter % randomColors.length];
+            // 40px単位のキリの良い長さにする（積み木やマス目と合わせやすい）
+            const lengths = [120, 160, 200, 240, 280];
+            const itemLen = type === 'block' ? 40 : (len || lengths[Math.floor(Math.random() * lengths.length)]);
+            
+            const posX = x !== null ? x : 140 + (freeItemCounter * 20) % 150;
+            const posY = y !== null ? y : 230 + (freeItemCounter * 25) % 180;
+
+            createDraggableElement(id, type, itemLen, color, posX, posY, angle, '');
+            playSound('pop');
+        }
+
+        function clearFreeItems() {
+            document.getElementById('play-area').innerHTML = '';
+            playSound('pop');
+        }
+
+        // --- ドラッグ＆回転の共通制御 ---
+        function createDraggableElement(id, type, lengthPx, color, x, y, angle, label) {
+            const playArea = document.getElementById('play-area');
+            const el = document.createElement('div');
+            el.id = `item-${id}`;
+            el.className = 'draggable-item flex flex-col items-start';
+            el.style.left = `${x}px`;
+            el.style.top = `${y}px`;
+            el.dataset.angle = angle;
+            el.dataset.length = lengthPx;
+
+            el.innerHTML = `
+                <div class="item-body transition-transform duration-150" style="transform: rotate(${angle}deg); transform-origin: left center;">
+                    ${createItemSVG(type, lengthPx, color)}
+                </div>
+                ${label ? `<span class="text-xs font-bold bg-white/90 px-2 py-0.5 rounded-full shadow-sm border border-slate-300 mt-1 pointer-events-none">${label}</span>` : ''}
+                <button class="straight-handle item-handle hidden" title="まよこに する">まっすぐ</button>
+                <button class="rotate-handle item-handle hidden" title="まわす">↻</button>
+            `;
+
+            const rotateBtn = el.querySelector('.rotate-handle');
+            const straightBtn = el.querySelector('.straight-handle');
+            const bodyEl = el.querySelector('.item-body');
+
+            // 回転ボタンのクリック/タップ処理（斜め角度でも必ず45度刻みの水平・垂直に乗るように補正）
+            const handleRotate = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                let currentAngle = parseInt(el.dataset.angle || '0', 10);
+                // 負の角度を0〜359に正規化
+                let normalized = ((currentAngle % 360) + 360) % 360;
+                
+                if (normalized % 45 !== 0) {
+                    // -30度や15度など中途半端な角度の場合は、次の45度の倍数にスナップさせる
+                    currentAngle = Math.ceil(normalized / 45) * 45;
+                } else {
+                    // すでに45度刻みなら45度ずつ回転
+                    currentAngle = normalized + 45;
+                }
+                currentAngle = currentAngle % 360;
+
+                el.dataset.angle = currentAngle;
+                bodyEl.style.transform = `rotate(${currentAngle}deg)`;
+                playSound('rotate');
+            };
+            rotateBtn.addEventListener('mousedown', handleRotate);
+            rotateBtn.addEventListener('touchstart', handleRotate, { passive: false });
+
+            // 「まっすぐ」ボタンの処理（一発で水平 0度 にする）
+            const handleStraight = (e) => {
+                e.stopPropagation();
+                e.preventDefault();
+                el.dataset.angle = 0;
+                bodyEl.style.transform = `rotate(0deg)`;
+                playSound('snap');
+            };
+            straightBtn.addEventListener('mousedown', handleStraight);
+            straightBtn.addEventListener('touchstart', handleStraight, { passive: false });
+
+            // ドラッグ処理（マウス & タッチ両対応）
+            let isDragging = false;
+            let startClientX = 0;
+            let startClientY = 0;
+            let initialLeft = 0;
+            let initialTop = 0;
+
+            const onStart = (e) => {
+                if (e.target === rotateBtn || e.target === straightBtn) return;
+                isDragging = true;
+                el.classList.add('dragging');
+                selectItem(el);
+
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                startClientX = clientX;
+                startClientY = clientY;
+                initialLeft = parseFloat(el.style.left) || 0;
+                initialTop = parseFloat(el.style.top) || 0;
+            };
+
+            const onMove = (e) => {
+                if (!isDragging) return;
+                e.preventDefault();
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+
+                let newLeft = initialLeft + (clientX - startClientX);
+                let newTop = initialTop + (clientY - startClientY);
+
+                // 画面外に行きすぎないよう制限
+                const maxW = playArea.clientWidth - 40;
+                const maxH = playArea.clientHeight - 40;
+                newLeft = Math.max(10, Math.min(maxW, newLeft));
+                newTop = Math.max(145, Math.min(maxH, newTop));
+
+                // 基準線（スタートのせん）へのスナップ吸着機能
+                const baseLineEl = document.getElementById('base-line-container');
+                if (baseLineEl && !baseLineEl.classList.contains('hidden')) {
+                    const baseX = baseLineEl.offsetLeft + 4;
+                    if (Math.abs(newLeft - baseX) < 18) {
+                        newLeft = baseX;
+                    }
+                }
+
+                // グリッド表示中は40px単位で軽く吸着
+                if (showGrid) {
+                    const snapY = Math.round(newTop / 40) * 40;
+                    if (Math.abs(newTop - snapY) < 10) newTop = snapY;
+                }
+
+                el.style.left = `${newLeft}px`;
+                el.style.top = `${newTop}px`;
+            };
+
+            const onEnd = () => {
+                if (!isDragging) return;
+                isDragging = false;
+                el.classList.remove('dragging');
+                
+                // 基準線に吸着していたら効果音
+                const baseLineEl = document.getElementById('base-line-container');
+                if (baseLineEl && !baseLineEl.classList.contains('hidden')) {
+                    const baseX = baseLineEl.offsetLeft + 4;
+                    if (Math.abs(parseFloat(el.style.left) - baseX) < 2) {
+                        playSound('snap');
+                    }
+                }
+            };
+
+            el.addEventListener('mousedown', onStart);
+            el.addEventListener('touchstart', onStart, { passive: false });
+
+            window.addEventListener('mousemove', onMove);
+            window.addEventListener('touchmove', onMove, { passive: false });
+
+            window.addEventListener('mouseup', onEnd);
+            window.addEventListener('touchend', onEnd);
+
+            playArea.appendChild(el);
+            // 最初のアイテムは回転ハンドルが見えるように選択状態にする
+            selectItem(el);
+        }
+
+        function selectItem(targetEl) {
+            document.querySelectorAll('.item-handle').forEach(btn => btn.classList.add('hidden'));
+            targetEl.querySelectorAll('.item-handle').forEach(btn => btn.classList.remove('hidden'));
+        }
+
+        // ワークスペースの何もない所をタップしたら選択解除
+        document.getElementById('workspace').addEventListener('mousedown', (e) => {
+            if (e.target.id === 'workspace' || e.target.id === 'play-area') {
+                document.querySelectorAll('.item-handle').forEach(btn => btn.classList.add('hidden'));
+            }
+        });
+
+        // --- フィードバックモーダル制御 ---
+        let isLastAnswerCorrect = false;
+
+        function showFeedback(isCorrect, title, desc) {
+            isLastAnswerCorrect = isCorrect;
+            const modal = document.getElementById('feedback-modal');
+            const emoji = document.getElementById('feedback-emoji');
+            const titleEl = document.getElementById('feedback-title');
+            const descEl = document.getElementById('feedback-desc');
+            const btn = modal.querySelector('button');
+
+            emoji.textContent = isCorrect ? '🎉' : '🤔';
+            titleEl.textContent = title;
+            titleEl.className = isCorrect 
+                ? 'text-2xl sm:text-3xl font-black text-amber-600 mb-2' 
+                : 'text-2xl sm:text-3xl font-black text-sky-600 mb-2';
+            descEl.textContent = desc;
+            btn.textContent = isCorrect ? 'つぎの もんだいへ ▶' : 'もういちど やってみる';
+
+            modal.classList.remove('hidden');
+        }
+
+        function nextQuestion() {
+            document.getElementById('feedback-modal').classList.add('hidden');
+            if (isLastAnswerCorrect) {
+                currentLevel++;
+                if (currentMode === 'direct') {
+                    loadDirectQuestion();
+                } else if (currentMode === 'unit') {
+                    loadUnitQuestion();
+                }
+            }
+        }
+
+        // --- 初期化 ---
+        window.onload = function() {
+            switchMode('direct');
+        };
+    </script>
+</body>
+</html>
